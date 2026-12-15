@@ -1,0 +1,10 @@
+# downloaded briefs (about 2.5 GB) and other files the scripts create again
+brief_cache*/
+data/oyez_facts.jsonl
+data/pilot_citations.csv
+*.partial
+__pycache__/
+.venv/
+.DS_Store
+# copies made by iCloud
+* [0-9].csv

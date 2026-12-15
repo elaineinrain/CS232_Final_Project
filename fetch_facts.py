@@ -1,10 +1,16 @@
-import html, json, os, re, time
+"""
+Download the facts of each case from Oyez.
+
+Test:  python fetch_facts.py          (5 pages; does not write data/cases_with_facts.csv)
+Full:  python fetch_facts.py --all    (about 10 hours: Oyez asks for 10 seconds between requests)
+"""
+import html, json, os, re, sys, time
 import pandas as pd
 import requests
 
 CACHE = "data/oyez_facts.jsonl"   # progress is saved here, so you can stop and restart
 DELAY = 10                        # seconds between requests, set by Oyez's robots.txt
-LIMIT = 5                         # test run; change to None to fetch everything
+LIMIT = None if "--all" in sys.argv else 5
 
 df = pd.read_csv("data/cases_clean.csv", low_memory=False)
 df = df[(df["stage"] == "decided") & (df["term"] <= 2025)].reset_index(drop=True)
@@ -61,4 +67,8 @@ df.loc[df["oyez_check"] == "wrong page", "question"] = None   # these came from 
 
 print(df["oyez_check"].value_counts())
 print("Cases with facts:", df["facts"].notna().sum())
-df.to_csv("data/cases_with_facts.csv", index=False, encoding="utf-8-sig")
+missing = [u for u in urls if u not in pages]
+if missing:         # never replace the full file with an incomplete one
+    print(f"{len(missing)} pages are not downloaded yet, so data/cases_with_facts.csv was not changed")
+else:
+    df.to_csv("data/cases_with_facts.csv", index=False, encoding="utf-8-sig")
