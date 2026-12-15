@@ -9,7 +9,7 @@ Full:   python extract_citations.py --all      (every case that has facts)
 Run "python prefetch_briefs.py --all" first: it downloads the same briefs much faster.
 
 Downloads are kept in brief_cache.nosync/, so an interrupted run can be restarted.
-The output files are replaced only when a run finishes.
+The output file is replaced only when a run finishes. Then run merge_metadata.py for the final files.
 """
 import datetime, difflib, html, json, os, re, sys, time, urllib.parse
 import pandas as pd
@@ -20,7 +20,6 @@ CASES, MATCHES = "data/cases_with_facts.csv", "data/archive_match.csv"
 CACHE = "brief_cache.nosync"
 RUN_ALL = "--all" in sys.argv
 OUT = "data/cases_with_citations.csv" if RUN_ALL else "data/pilot_citations.csv"
-BOTH_SIDES = "data/cases_with_citations_both_sides.csv"     # final data: cases with briefs from both sides
 PILOT_ARCHIVE, PILOT_COURT, SEED = 150, 50, 232
 DELAY = 1.5   # seconds between downloads
 session = requests.Session()
@@ -552,10 +551,6 @@ def main():
     print("Saved", OUT, len(out), "cases")
     if GAVE_UP:
         print(f"{len(GAVE_UP)} briefs could not be downloaded, so their cases are incomplete. Run again to retry them.")
-    if RUN_ALL:
-        both = out[out["brief_status"] == "both sides"]
-        both.to_csv(BOTH_SIDES, index=False, encoding="utf-8-sig")
-        print("Saved", BOTH_SIDES, len(both), "cases")
 
 
 if __name__ == "__main__":
