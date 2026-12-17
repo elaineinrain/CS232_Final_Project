@@ -1,7 +1,7 @@
 """
 Build the two final files: cases with briefs from both sides, with the facts of each case.
 
-Run:    python merge_metadata.py
+Run:    python build_dataset/merge_metadata.py
 Input:  data/cases_with_citations.csv, data/cases_clean.csv, data/cases_with_facts.csv
 Output: data/cases_with_citations_final.csv      facts, citations and metadata (includes the outcome)
         data/cases_with_citations_final_llm.csv  facts and citations only, with party names in the facts
@@ -18,6 +18,11 @@ OYEZ = "data/oyez_link_check.csv"
 FINAL, LLM = "data/cases_with_citations_final.csv", "data/cases_with_citations_final_llm.csv"
 # Oyez shows the text of another case (it describes the ruling itself)
 BAD_FACTS = ["2005-04-1140"]     # Martin v. Franklin Capital
+# The question is missing in the original data; this is the text on Oyez
+MISSING_QUESTIONS = {
+    "1970-4": "Does an Illinois statute prohibiting the use of intimidation to commit a criminal offense violate freedom of speech?",
+    "1981-80-1349": "Did the officer's seizure of the drugs violate Chrisman's \"reasonable expectation of privacy\" guaranteed by the Fourth Amendment?",
+}
 # term + name, plus id: the 1964 term has two different cases named Cox v. Louisiana
 KEYS = ["id", "term", "name"]
 COLUMNS = ["docket", "date_decided", "decision_type", "winner", "majority_votes", "minority_votes", "issue_area",
@@ -32,15 +37,20 @@ def read(path):     # keep every value exactly as it is written, e.g. docket "00
 
 
 def save(df, path):
+    """Write to a temporary file first, so that a stop in the middle cannot damage the old file."""
     df.to_csv(path + ".partial", index=False, encoding="utf-8-sig")
     os.replace(path + ".partial", path)
     print(f"Saved {path}: {len(df)} cases, {len(df.columns)} columns")
 
 
+# 1. Keep the cases with briefs from both sides, and add the metadata
 citations = read(CITATIONS)
 citations = citations[(citations["brief_status"] == "both sides") & ~citations["id"].isin(BAD_FACTS)]
 cite_columns = [c for c in citations.columns if c not in KEYS]
 merged = citations.merge(read(METADATA)[KEYS + COLUMNS], on=KEYS, how="left", validate="one_to_one")
+for i, text in MISSING_QUESTIONS.items():
+    merged.loc[(merged["id"] == i) & (merged["question"] == ""), "question"] = text
+# 2. Add the facts and save the complete version
 all_facts = read(FACTS)
 merged = merged.merge(all_facts[KEYS + ["facts"]], on=KEYS, how="left", validate="one_to_one")
 unmatched = merged.loc[merged["winner"].isna() | merged["facts"].isna() | (merged["facts"] == ""), "id"].tolist()
@@ -49,9 +59,11 @@ if unmatched:
 
 save(merged[KEYS + COLUMNS + ["facts"] + cite_columns], FINAL)
 
+# 3. Version for the LLMs: mask the party names in the facts
 masker, oyez_names = mask_names.Masker(all_facts["facts"]), read(OYEZ).set_index("id")["page_name"]
 merged["facts"] = [masker.mask(f, n, oyez_names.get(i, "")) for f, n, i in zip(merged["facts"], merged["name"], merged["id"])]
 
+# 4. Remove earlier rulings in the same case from the precedents, because their names would identify the case
 lists = [c for c in cite_columns if c.endswith("precedents") and c != "n_precedents" or c == "precedents_both_sides"]
 masker.count_opponents(merged["precedents"].map(json.loads))
 removed = 0

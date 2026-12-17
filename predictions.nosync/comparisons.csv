@@ -1,0 +1,37 @@
+comparison,group,model,before,after,wrong_to_right,right_to_wrong,p
+facts -> names,older,gpt,42/48,43/48,3,2,1.0000
+facts -> names,recent,gpt,27/47,24/47,3,6,0.5078
+facts -> names,older,gemini,42/48,44/48,2,0,0.5000
+facts -> names,recent,gemini,29/47,31/47,5,3,0.7266
+facts -> names,older,qwen,35/48,30/48,4,9,0.2668
+facts -> names,recent,qwen,28/47,28/47,7,7,1.0000
+facts -> names (high effort),recent,gpt,30/47,28/47,6,8,0.7905
+facts -> names (high effort),recent,gemini,31/47,33/47,5,3,0.7266
+facts -> names (high effort),recent,qwen,29/47,29/47,4,4,1.0000
+low -> high effort (facts),recent,gpt,27/47,30/47,9,6,0.6072
+low -> high effort (facts),recent,gemini,29/47,31/47,7,5,0.7744
+low -> high effort (facts),recent,qwen,28/47,29/47,5,4,1.0000
+low -> high effort (names),recent,gpt,24/47,28/47,8,4,0.3877
+low -> high effort (names),recent,gemini,31/47,33/47,6,4,0.7539
+low -> high effort (names),recent,qwen,28/47,29/47,5,4,1.0000
+low -> high effort (text),recent,gpt,31/47,27/47,3,7,0.3438
+low -> high effort (text),recent,gemini,31/47,32/47,7,6,1.0000
+low -> high effort (text),recent,qwen,26/47,28/47,6,4,0.7539
+names -> text,older,gpt,43/48,43/48,1,1,1.0000
+names -> text,recent,gpt,24/47,31/47,9,2,0.0654
+names -> text,older,gemini,44/48,45/48,1,0,1.0000
+names -> text,recent,gemini,31/47,31/47,3,3,1.0000
+names -> text,older,qwen,30/48,30/48,6,6,1.0000
+names -> text,recent,qwen,28/47,26/47,7,9,0.8036
+names -> text (high effort),recent,gpt,28/47,27/47,5,6,1.0000
+names -> text (high effort),recent,gemini,33/47,32/47,2,3,1.0000
+names -> text (high effort),recent,qwen,29/47,28/47,7,8,1.0000
+older -> recent (facts),both,gpt,42/48,27/47,,,0.0012
+older -> recent (facts),both,gemini,42/48,29/47,,,0.0047
+older -> recent (facts),both,qwen,35/48,28/47,,,0.1970
+older -> recent (names),both,gpt,43/48,24/47,,,<0.0001
+older -> recent (names),both,gemini,44/48,31/47,,,0.0025
+older -> recent (names),both,qwen,30/48,28/47,,,0.8349
+older -> recent (text),both,gpt,43/48,31/47,,,0.0067
+older -> recent (text),both,gemini,45/48,31/47,,,0.0008
+older -> recent (text),both,qwen,30/48,26/47,,,0.5348

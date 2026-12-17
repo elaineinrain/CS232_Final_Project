@@ -1,7 +1,7 @@
 """
 Match each case to its records in the Internet Archive collection of US Supreme Court briefs.
 
-Run:    python match_archive.py
+Run:    python build_dataset/match_archive.py
 Input:  data/cases_with_facts.csv
 Output: data/archive_match.csv
 
@@ -15,11 +15,13 @@ import requests
 
 CACHE = "brief_cache.nosync/archive_records.json"
 OUT = "data/archive_match.csv"
+# words in party names that say nothing about which case it is
 GENERIC = set("united states the and inc corp company city state board county commission national department for "
               "commissioner new york labor relations railroad".split())
 
 
 def download_records():
+    """The list of all records in the collection. Downloaded page by page the first time, then read from the saved copy."""
     if not os.path.exists(CACHE):
         records, cursor = [], None
         while True:
@@ -53,17 +55,21 @@ def download_records():
 
 
 def words(name):
+    """The words of a case name that can identify it."""
     return set(re.findall(r"[a-z]{3,}", str(name).lower())) - GENERIC
 
 
 def plain_docket(s):
+    """Write docket numbers in one standard way, so that '12, Orig.' and '12 Original' are the same."""
     s = str(s).lower().replace("original", "o").replace("orig", "o").replace("misc", "m")
     return re.sub(r"[^0-9a-z]", "", s)
 
 
 def main():
+    """Index the records by citation and by docket number, then look up every case."""
     by_citation, by_docket = collections.defaultdict(list), collections.defaultdict(list)
     for rec in download_records():
+        # the title and the description list the same case in several reporters
         listed = str(rec.get("description")).split("Case holding")[0]
         cites = {f"{a} U.S. {b}" for a, b in re.findall(r"\b(\d+) U\. ?S\. (\d+)\b", rec["title"])}
         cites |= {f"{a} U.S. {b}" for a, b in re.findall(r"\b(\d+) U\. ?S\. (\d+)\b", listed)}
@@ -83,6 +89,7 @@ def main():
         same_cite = by_citation.get(case.citation, []) if isinstance(case.citation, str) else []
         found = [r for r in same_cite if docket in r["dockets"] or words(r["title"]) & name]
         if not found:
+            # second way: docket number, party name and year
             how, year = "docket+name+year", int(str(case.date_decided)[:4])
             found = [r for r in by_docket.get(docket, []) if words(r["title"]) & name and
                      (r["decided"] == case.date_decided or abs(int(r.get("year") or 0) - year) <= 1)]

@@ -12,12 +12,15 @@ STATES = ("Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaw
           "Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|"
           "Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|"
           "West Virginia|Wisconsin|Wyoming|Puerto Rico|Guam|District of Columbia")
+# STATE: a party that is a state, e.g. "Commonwealth of Virginia". PLACES: the single words of the state names.
+# PUBLIC: the United States, federal agencies and foreign countries. These parties keep their names
 STATE = re.compile(rf"(?i)(?:(?:the\s+)?(?:state|commonwealth|people|territory)(?:\s+of(?:\s+the\s+state\s+of)?)?\s*)?(?:{STATES})?")
 PLACES = set(w.lower() for s in STATES.split("|") for w in s.split())
 PUBLIC = re.compile(r"(?i)^(?:the\s+)?(?:united states|u\.? ?s\.?\b|federal\b(?!.*\bbanks?\b)|national labor|nlrb|nlra|fcc|ftc|fda|epa|irs|ins|sec|eeoc|ferc|fbi|doj|nasa|"
                     r"internal revenue|securities (?:and|&) exchange|interstate commerce|equal employment|environmental protection|"
                     r"immigration (?:and|&)|food (?:and|&) drug|nuclear regulatory|consumer (?:product|financial)|labor board|"
                     r"commissioner of internal|department of (?!.*(?:" + STATES + r"))|secretary of|office of personnel|postal service|army|navy|republic of|islamic republic)")
+# ORG: words that show that a party is an organization and not a person. SUFFIX: endings such as ", Inc."
 ORG = re.compile(r"(?i)\b(?:inc|incorporated|co|corp|corporation|company|companies|ltd|limited|llc|l\.l\.c|llp|l\.p|lp|plc|s\.?a\.?s?|n\.?v|gmbh|"
                  r"board|commission|department|dept|division|bureau|agency|authority|office|court|university|college|school|schools|district|city|county|town|"
                  r"township|village|borough|parish|state|states|united|national|american|union|brotherhood|association|assn|assoc|associates|federation|league|society|"
@@ -26,22 +29,27 @@ ORG = re.compile(r"(?i)\b(?:inc|incorporated|co|corp|corporation|company|compani
                  r"party|press|publishing|times|workers|local|club|institute|museum|academy|clinic|health|stores?|products|laboratories|"
                  r"pharmaceuticals?|technologies|enterprises|holdings?|investments?|bancorp|financial|motors?|oil|gas|steel|power|electric|energy)\b")
 SUFFIX = re.compile(r"(?i)[,\s]+(?:inc|incorporated|co|corp|corporation|company|companies|ltd|limited|llc|l\.l\.c|llp|l\.l\.p|l\.p|lp|plc|s\.a|n\.v|n\.a|p\.c|assn|et al|et ux|et vir)\.?$")
+# ROLE: descriptions after a name, e.g. ", Warden" or "et al.". They are cut off
 ROLE = re.compile(r"(?i),?\s+(?:et\s+al\b|et\s+ux\b|et\s+vir\b|petitioners?\b|respondents?\b|appell\w+\b|aka\b|a/k/a|dba\b|d/b/a|doing business|by and through|"
                   r"by (?:his|her|their|its)\b|as (?:next|president|representative|trustee|administrat|executor|personal)|on behalf|individually|in (?:his|her) official|ex rel\b|a minor)"
                   r"|,\s*(?:(?:acting|chief|former|associate|deputy|assistant|interim|united states|u\.s\.|chapter \d+|state|district|county|prosecuting|city)\s+)*"
                   r"(?:warden|secretary|attorney|director|commissioner|superintendent|administrat\w+|governor|sheriff|execut\w+|trustee|guardian|chairman|chair|president|"
                   r"judge|clerk|mayor|comptroller|treasurer|receiver|postmaster|register|registrar|collector|controller|general|marshal|principal|parents?|chief|solicitor|successor|member|lieutenant|major|colonel|under)\b")
+# first names that are also ordinary words
 FIRST_OK = set("will mark grant art bill rich frank may rose faith hope grace dean earl duke king pat rob sue ray drew chase chance miles".split())
 BOTH = "BothSides"      # a name shared by both parties, e.g. Kramer v. Kramer; shown as "one party"
 TITLES = r"(?:(?:Mr|Mrs|Ms|Dr|Prof|Rev|Sgt|Lt|Capt|Col|Gen|Messrs)\.?\s+)?"
+# never masked on their own
 KEEP = {"the", "and", "for", "of", "a", "an", "in", "on", "to", "at", "by", "de", "la", "du", "van", "von", "el", "no"}
 
 
+# parties sued because of their office: the person changes, so the name alone does not show that it is the same case
 OFFICIAL = re.compile(r"(?i)\b(?:warden|secretary|attorney|director|commissioner|superintendent|administrator|governor|sheriff|chief|chairman|president|judge|clerk|"
                       r"mayor|comptroller|treasurer|collector|register|registrar|general|marshal|solicitor|postmaster|controller|commandant|officer|acting)\b")
 
 
 class Masker:
+    """Holds how often each word is used in all the facts, and masks names with the help of these counts."""
     def __init__(self, all_facts):
         """Count how common each word is, so that ordinary words in company names are left alone."""
         self.lower, self.cases, self.pairs = collections.Counter(), collections.Counter(), collections.Counter()
@@ -52,6 +60,7 @@ class Masker:
             self.pairs.update({m.lower() for m in re.findall(r"(?=\b([A-Z][\w'-]+ [A-Z][\w'-]+))", text)})
 
     def distinctive(self, word, limit=40):
+        """Is this word rare enough to point to one party? Common words, places and words such as 'Company' are not."""
         w = word.lower()
         return (len(w) >= 3 and w not in KEEP and w not in PLACES and not ORG.fullmatch(word)
                 and self.lower[w] <= 3 and self.cases[w] <= limit)
@@ -110,12 +119,14 @@ class Masker:
                 and not STATE.fullmatch(v.strip(" .,;"))}
 
     def sides(self, title):
+        """Split a case title into petitioner and respondent. 'In re Smith' has only one side."""
         parts = re.split(r"\s+v(?:\.|s\.?)?\s+|(?<=al)\.v\.\s", title, maxsplit=1)
         if len(parts) == 1:
             return re.sub(r"(?i)^\s*(?:in\s+re|ex\s+parte|matter\s+of)\s+", "", title), ""
         return parts
 
     def mask(self, facts, title, oyez_title=""):
+        """Return the facts with the names of both parties replaced. `title` and `oyez_title` are two ways the case is named."""
         left, right = (self.variants(s) for s in self.sides(title))
         if oyez_title:
             a, b = self.sides(oyez_title)
@@ -125,6 +136,7 @@ class Masker:
                 a, b = b, a
             left |= self.variants(a)
             right |= self.variants(b)
+        # label: every way a name is written -> who it is
         label = {}
         for names, who in ((left, "Petitioner"), (right, "Respondent")):
             for v in names:
@@ -216,17 +228,21 @@ class Masker:
                      for p in self.sides(m[1])]
 
             def rare_match(side, words):
+                """A rare word of our party is among the words, or a long word that is spelled almost the same."""
                 return any(r in words or len(r) >= 7 and any(len(w) >= 7 and difflib.SequenceMatcher(None, r, w).ratio() >= .88 for w in words) for r in side[0])
 
             def loose_match(side, words):
+                """Most of the words agree, or both are a state."""
                 if side[3] and words & {"state", "people", "commonwealth"}:
                     return True
                 return bool(words) and len(words & side[1]) / len(words) >= .6
 
+            # a name without spaces, punctuation and "Inc."
             squash = lambda x: re.sub(r"[^a-z0-9]|^the\s", "", re.sub(r"\b(?:inc|co|corp|ltd|llc)\b", "", x.lower()))
             names = [squash(p) for p in self.sides(m[1])]
 
             def same():
+                """Is this entry about the same dispute as our case?"""
                 for t in (title, oyez_title):       # exactly the same two names
                     own = [squash(p[:ROLE.search(p).start()] if ROLE.search(p) else p) for p in self.sides(t)]
                     if all(len(n) >= 3 for n in own) and sorted(own) == sorted(names) and any(a[0] | b[0] for a, b in titles):

@@ -5,8 +5,8 @@ Only adds files to brief_cache.nosync/ and never writes to data/. Files that are
 skipped, so it can be stopped and started again. It can also run beside "extract_citations.py --all".
 The choice of which briefs to download is made by the functions in extract_citations.py.
 
-Test:  python prefetch_briefs.py            (5 cases: 3 Internet Archive, 2 supremecourt.gov)
-Full:  python prefetch_briefs.py --all      (every case)
+Test:  python build_dataset/prefetch_briefs.py            (5 cases: 3 Internet Archive, 2 supremecourt.gov)
+Full:  python build_dataset/prefetch_briefs.py --all      (every case)
 """
 import sys
 sys.dont_write_bytecode = True
@@ -26,7 +26,7 @@ counts = {"downloaded": 0, "already saved": 0, "not found": 0, "failed": 0}
 
 
 class SiteStopped(Exception):
-    pass
+    """Raised when a website failed too often and we leave it alone."""
 
 
 class Site:
@@ -35,16 +35,19 @@ class Site:
         self.resume_at, self.failures, self.stopped = 0, 0, False
 
     def wait(self):
+        """Pause while the site asked us to slow down."""
         while not self.stopped and time.time() < self.resume_at:
             time.sleep(1)
         if self.stopped:
             raise SiteStopped
 
     def slow_down(self, seconds):
+        """Nobody downloads from this site for so many seconds."""
         with lock:
             self.resume_at = max(self.resume_at, time.time() + seconds)
 
     def result(self, ok):
+        """Note whether a download worked. After MAX_FAILURES failures in a row the site is left alone."""
         with lock:
             self.failures = 0 if ok else self.failures + 1
             if self.failures >= MAX_FAILURES and not self.stopped:
@@ -56,6 +59,7 @@ SITES = {"archive.org": Site(), "www.supremecourt.gov": Site()}
 
 
 def count(what):
+    """Add one to a counter. The lock is needed because several threads count at the same time."""
     with lock:
         counts[what] += 1
 
@@ -142,6 +146,7 @@ def fetch(url, path, binary=False):
 
 
 def prefetch(case):
+    """Download the briefs of one case. Returns True if nothing went wrong."""
     try:
         if case.term <= 2018:
             briefs, _ = ec.archive_briefs(case, case.archive_ids.split(";"))
@@ -157,6 +162,7 @@ def prefetch(case):
 
 
 def main():
+    """Give each website its own group of threads and download the briefs of all cases."""
     os.makedirs(ec.CACHE, exist_ok=True)
     ec.fetch = fetch
     cases = list(ec.choose_cases().itertuples())[::-1]

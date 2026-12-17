@@ -8,3 +8,10 @@ __pycache__/
 .DS_Store
 # copies made by iCloud
 * [0-9].csv
+# only used while run_llm.py is running
+*.lock
+# downloaded opinions and statutes (fetch_texts.py creates them again)
+law_texts.nosync/
+# try-outs of run_llm.py
+test_run/
+my_run/

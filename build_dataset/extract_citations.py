@@ -4,9 +4,9 @@ Build `precedents` and `statutes` columns from both sides' merits briefs.
   Terms up to 2018: Internet Archive, US Supreme Court Records and Briefs
   Terms 2019-2025:  supremecourt.gov docket pages
 
-Pilot:  python extract_citations.py            (200 cases)
-Full:   python extract_citations.py --all      (every case that has facts)
-Run "python prefetch_briefs.py --all" first: it downloads the same briefs much faster.
+Pilot:  python build_dataset/extract_citations.py            (200 cases)
+Full:   python build_dataset/extract_citations.py --all      (every case that has facts)
+Run "python build_dataset/prefetch_briefs.py --all" first: it downloads the same briefs much faster.
 
 Downloads are kept in brief_cache.nosync/, so an interrupted run can be restarted.
 The output file is replaced only when a run finishes. Then run merge_metadata.py for the final files.
@@ -80,11 +80,14 @@ def archive_index():
 
 
 # ---------- known Supreme Court decisions ----------
+# US: "410 U.S. 113". KNOWN: citation -> (name, year). SCT_TO_US: "93 S. Ct. 705" -> the same case in U.S. Reports.
+# BY_VOLUME and BY_PAGE: the known citations with that volume or page number
 US = r"(\d{1,3})\s+U\.?\s?S\.?,?\s+(\d{1,4})"
 KNOWN, SCT_TO_US, BY_VOLUME, BY_PAGE = {}, {}, {}, {}
 
 
 def load_known():
+    """Fill KNOWN with the name and year of every known decision, from the archive titles and from our own case list."""
     for item in archive_index():
         if item.get("subject") != "Decision" or not item["identifier"].startswith("micro_"):
             continue
@@ -107,6 +110,8 @@ def load_known():
 
 
 # ---------- finding the merits briefs ----------
+# Words in a title that show what a document is. The odd spellings are scanning errors that really occur.
+# PET and RES: the side of the petitioner or respondent. "Appellant" and "appellee" are the older names
 NOT_MERITS = re.compile(r"amic|opposition|oppos|reply|certiorari|petition\b|jurisdiction|motion|rehear|appendix|docket|"
                         r"opinion|per curiam|transcript|record|memorand|index|letter|stay|affirm|dismiss|key to", re.I)
 PET = re.compile(r"petit\w{0,3}ner|petitions brief|appell?ant|appellent|plaintiff|applicant", re.I)
@@ -136,6 +141,8 @@ def side_from_title(title, case_name):
     return None
 
 
+# TITLE: the line of a document that says what it is, e.g. "BRIEF FOR THE PETITIONER".
+# TABLE_HEAD: the heading "Table of Authorities"
 TITLE = re.compile(r"(?im)^[^\w\n]{0,6}((?:(?:joint|opening|merits|supplemental)\s+)?(?:reply\s+)?brief\s+(?:for|of|on\s+behalf\s+of|amic|in)\b[^\n]{0,90}"
                    r"|(?:reply|amic\w+\s+curiae)\s+brief\b[^\n]{0,60}|motion\s+for\s+leave[^\n]{0,60}|petition\s+for\s+(?:a\s+)?writ[^\n]{0,40}"
                    r"|jurisdictional\s+statement[^\n]{0,10}|(?:joint\s+)?appendix)[^\n]{0,10}$")
@@ -156,6 +163,7 @@ def document_side(text, case_name, nearest_end=False):
     return None
 
 
+# AS_AMICUS: a brief of someone who is not a party. OPINION: where the Court's own decision begins
 AS_AMICUS = re.compile(r"brief\s+(?:for|of)\b[^.]{0,200}?\bas\s+amic|interests?\s+of\s+(?:the\s+)?amic", re.I)
 OPINION = re.compile(r"J\.?,\s+delivered\s+the\s+opinion\s+of\s+the\s+Court,?\s+in\s+which|^\W*Syllabus\W*$|"
                      r"syllabus\s+constitutes\s+no\s+part\s+of\s+the\s+opinion", re.M)
@@ -184,6 +192,7 @@ def split_combined(text, case_name):
 
 
 def archive_briefs(case, ids):
+    """Download both sides' merits briefs of one case from the Internet Archive. Returns ({'P': [texts], 'R': [texts]}, how they were found)."""
     briefs, how = {"P": [], "R": []}, "named files"
     combined = []
     for rec in ids:
@@ -212,6 +221,7 @@ def archive_briefs(case, ids):
     return briefs, how
 
 
+# Docket entries that show that the Court took the case
 GRANTED = re.compile(r"petitions? granted|certiorari[^.]{0,60}granted|probable jurisdiction|treated as a petition|"
                      r"question of jurisdiction|set for (?:oral )?argument", re.I)
 
@@ -226,6 +236,7 @@ def party_side(text, case_name):
 
 
 def docket_entries(docket):
+    """Read a docket page of supremecourt.gov: a list of (date, text of the entry, [(address, label) of its PDFs])."""
     page = fetch(f"https://www.supremecourt.gov/docket/docketfiles/html/public/{docket.lower()}.html", f"docket/{docket}.html")
     entries = []
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", page or "", re.S):
@@ -239,6 +250,7 @@ def docket_entries(docket):
 
 
 def court_briefs(case):
+    """The same as archive_briefs, but from the docket pages of supremecourt.gov. Only briefs filed after the Court took the case count."""
     import pymupdf
     briefs, how = {"P": [], "R": []}, "docket page"
     main_docket = str(case.docket)
@@ -282,17 +294,22 @@ def court_briefs(case):
 
 
 # ---------- reading the citations ----------
+# HEADING: start of the Table of Authorities. BODY: headings that come after it, so the table ends there
 HEADING = re.compile(r"(?im)^.{0,25}(?:(?:table|index)\s+(?:of|to)\s+(?:cited\s+)?(?:authorities|cases|citations)|"
                      r"(?:authorities|cases|citations)\s+cited|citations?|authorities|cases)\b.{0,14}$")
 BODY = re.compile(r"(?im)^.{0,8}(?:opinions?\s+below|jurisdiction|in\s+the\s+supreme\s+court|statement\s+of\s+the\s+case|"
                   r"questions?\s+presented|brief\s+(?:for|of|on)|preliminary\s+statement|introduction|statement|summary of)\b[^\n]{0,60}$")
+# REPORTER: the books that court decisions are published in. CITE: volume, reporter, page, e.g. "410 U.S. 113"
 REPORTER = (r"U\.?\s?S\.?|S\.\s?Ct\.|L\.\s?Ed\.(?:\s?2d)?|F\.?\s?(?:2d|3d|4th)|F\.?\s?Supp\.?(?:\s?[23]d)?|F\.|"
             r"(?:N\.\s?E\.|N\.\s?W\.|S\.\s?E\.|S\.\s?W\.|P\.|A\.|So\.)(?:\s?[23]d)?|N\.\s?Y\.\s?S\.(?:\s?2d)?|Cal\.\s?Rptr\.(?:\s?[23]d)?")
 CITE = re.compile(rf"(?<![\w.])(\d{{1,4}})\s+({REPORTER}),?\s+(?:[(\[]\d{{1,2}}\s+[A-Z][A-Za-z.]{{2,8}}[)\]]\s+)?(\d{{1,4}})(?![\d]|\s?d\b|\s*U\.?\s?S\.?\s?C|\s*Stat)")
+# USC: a federal statute, e.g. "42 U.S.C. § 1983(a)". USC_HEAD: only the title, as a heading in the table.
+# SECTION: a line with only the section, which belongs to the heading above it
 USC = re.compile(r"\b(\d{1,2})\s+U\.?\s?S\.?\s?C\.?(?:\s?A\.?|\s?S\.)?,?\s*(?:\((?:Supp|19|20)[^)]{0,20}\)\s*)?"
                  r"(?:§+|\$+|Sec(?:tions?|s)?\.?|Sections?)?\s*(\d{1,5}[a-z]{0,3}(?:-\d+[a-z]?)?)((?:\s?\(\w{1,4}\))*)")
 USC_HEAD = re.compile(r"\b(\d{1,2})\s+U\.?\s?S\.?\s?C\.?(?:\s?A\.?)?[\s:.,—-]*$")
 SECTION = re.compile(r"^\s*(?:§+|\$|Sec(?:tion|\.)?)\s*(\d{1,5}[a-z]{0,3}(?:-\d+[a-z]?)?)((?:\s?\(\w{1,4}\))*)")
+# The Constitution: "Fourth Amendment", "Amend. IV", "Art. III, § 2"
 ORDINALS = dict(zip("first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth "
                     "sixteenth seventeenth eighteenth nineteenth".split(),
                     "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX".split()))
@@ -300,6 +317,7 @@ ROMAN = set(ORDINALS.values()) | {"XX", "XXI", "XXII", "XXIV", "XXV", "XXVI"}
 AMEND = re.compile(rf"\b({'|'.join(ORDINALS)})\s+amendment|\bamend(?:ment|\.)?s?,?\s+([IVX]+)\b", re.I)
 SECTIONS_IN = {"I": 10, "II": 4, "III": 3, "IV": 4}      # how many sections each article has
 ARTICLE = re.compile(r"(U\.?\s?S\.?\s+Const[^\n]{0,30}?|United States Const[^\n]{0,30}?|^\s*)art(?:icle|\.)\s+([IVX]+)\b(?:,?\s*(?:§+|\$|sec(?:tion|\.)?)\s*(\d{1,2}))?", re.I | re.M)
+# Acts cited by name, e.g. "Clean Air Act of 1970", and the codes of the states
 ACT = re.compile(r"\b((?:[A-Z][\w'’&-]+,?\s+(?:(?:of|and|the|for|in|to)\s+){0,2}){1,9}Act)\b(\s+of\s+(?:\w+\s+\d{1,2},\s+)?(?:18|19|20)\d\d)?")
 STATE_CODE = re.compile(r"\b(C\.\s?R\.\s?S\.|O\.C\.G\.A\.|A\.R\.S\.|K\.S\.A\.|N\.J\.S\.(?:\s?A\.)?|M\.C\.L\.A?\.?|R\.C\.W?\.?|RSMo\.?|"
                         r"(?:[A-Z][a-z]+\s){1,5}(?:Law|Code)(?=\s?§)|(?:[A-Z][A-Za-z]*\.\s?){1,3}(?:[A-Z][a-z]+\.?\s){0,4}(?:Code|Stat\.|Laws|Law)(?:\s?(?:Ann|Tit)\.?)?(?!\s?Regs?))[^\n§\d]{0,12}§+\s*([\d.:-]*\d)")
@@ -325,11 +343,13 @@ def find_table(text):
 
 
 def tidy(s):
+    """Replace every run of spaces and line breaks with one space."""
     return re.sub(r"\s+", " ", s).strip()
 
 
 def clean_name(raw):
     """Case name printed just before a citation in the table."""
+    # dotted lines and page numbers stand between two entries: mark them with ¶ and keep what follows
     s = re.sub(r"(?:[.·…_-]\s?){3,}", " ¶ ", raw)
     s = re.sub(r"¶(?:[\s\d,.;*–-]|\b(?:[ivxl]+|[IVXL]+)\b(?!\.)|passim)*", "¶", s)
     s = tidy(s.split("¶")[-1])
@@ -341,12 +361,14 @@ def clean_name(raw):
             s = s[m.end():]
             break
     s = re.sub(r"^[\W\d]+", "", s).strip(" ,;:")
+    # a name that looks damaged by the scan is left out
     ok = re.search(versus, s) and s.count(" v. ") <= 1 and s[:1].isupper() and 6 < len(s) < 120
     junk = re.search(r"\b[b-df-hj-np-tv-xz]{5,}\b|[a-z]{19,}|[^\w\s.,'’&()/:;-]|Error|\b(\w)\1\1", s)
     return s if ok and not junk else ""
 
 
 def reporter(r):
+    """Write the name of a reporter in one standard way, e.g. 'U. S.' -> 'U.S.' and 'F. 2d' -> 'F.2d'."""
     r = re.sub(r"\s", "", r)
     if re.fullmatch(r"U\.?S\.?", r):
         return "U.S."
@@ -376,8 +398,10 @@ def read_precedents(text, case):
         gap = text[last_end:m.start()]
         before, previous_end = text[max(0, m.start() - 40):m.start()], last_end
         last_end = m.end()
+        # skip the earlier history of a case, e.g. "cert. denied, 410 U.S. 113"
         if re.search(r"(?:denied|dismissed|granted|aff.?d|rev.?d|vacated|affirmed|reversed)[^A-Za-z]{0,12}$|(?:sub nom|see also)", before, re.I):
             continue
+        # the same case in another reporter, printed right after the first citation: count it once
         parallel = previous_end and len(gap) < 14 and not re.search(r"[A-Za-z]{2,}", gap)
         rep = reporter(m[2])
         cite = f"{int(m[1])} {rep} {int(m[3])}"
@@ -388,6 +412,7 @@ def read_precedents(text, case):
             if cite not in KNOWN and clean_name(gap):
                 cite = repair(cite, clean_name(gap))
             vol, pg = int(cite.split()[0]), int(cite.split()[-1])
+            # a later volume or the case itself would give away the decision
             if vol == 0 or pg == 0 or vol > own_vol or (own and cite == case.citation):
                 continue
             if cite in KNOWN:
@@ -414,6 +439,7 @@ def read_statutes(text, from_table):
             s = f"{int(t)} U.S.C. § {sec}" + re.sub(r"\s|\(\d{4}\)", "", sub or "")
             out.setdefault(s, s)
 
+    # federal statutes, line by line
     for line in text.split("\n"):
         line = line.rstrip()
         hits = list(USC.finditer(line))
@@ -430,6 +456,7 @@ def read_statutes(text, from_table):
                 add_usc(title, sec[1], sec[2])
             elif len(bare) > 12 and not re.match(r"^[\W\d]", bare) and not re.search(r"(?i)page|continued|statut", bare):
                 title = None
+    # the Constitution
     flat = tidy(text)
     for m in AMEND.finditer(flat):
         n = ORDINALS.get((m[1] or "").lower()) or (m[2] or "").upper()
@@ -442,6 +469,7 @@ def read_statutes(text, from_table):
         if int(sec or 0) <= SECTIONS_IN.get(art, 0) and (art in SECTIONS_IN or (named and art in {"V", "VI", "VII"})):
             s = f"U.S. Const. art. {art}" + (f", § {sec}" if sec else "")
             out.setdefault(s, s)
+    # state codes and named acts: only from a table, because in normal text there are too many false hits
     if from_table:
         for m in STATE_CODE.finditer(flat):
             code, sections = tidy(m[1]), [m[2]]
@@ -486,6 +514,7 @@ def read_side(texts, case, scanned):
 
 # ---------- main ----------
 def choose_cases():
+    """The cases to work on: those with facts and a place to look for briefs. Without --all, a random sample."""
     df = pd.read_csv(CASES, low_memory=False)
     ids = pd.read_csv(MATCHES).set_index("id")["archive_ids"].fillna("")
     df["archive_ids"] = df["id"].map(ids).fillna("")
@@ -498,6 +527,7 @@ def choose_cases():
 
 
 def process(case):
+    """Do everything for one case and return its row of the output file."""
     if case.term <= 2018:
         source = "Internet Archive"
         briefs, how = archive_briefs(case, case.archive_ids.split(";"))
@@ -526,6 +556,7 @@ def process(case):
 
 
 def main():
+    """Work through all cases and save the result only if none of them failed."""
     os.makedirs(CACHE, exist_ok=True)
     with open(os.path.join(CACHE, ".gitignore"), "w") as f:
         f.write("*\n")          # keep the downloads out of git

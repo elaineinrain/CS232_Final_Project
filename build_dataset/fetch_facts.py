@@ -1,8 +1,8 @@
 """
 Download the facts of each case from Oyez.
 
-Test:  python fetch_facts.py          (5 pages; does not write data/cases_with_facts.csv)
-Full:  python fetch_facts.py --all    (about 10 hours: Oyez asks for 10 seconds between requests)
+Test:  python build_dataset/fetch_facts.py          (5 pages; does not write data/cases_with_facts.csv)
+Full:  python build_dataset/fetch_facts.py --all    (about 10 hours: Oyez asks for 10 seconds between requests)
 """
 import html, json, os, re, sys, time
 import pandas as pd
@@ -16,6 +16,7 @@ df = pd.read_csv("data/cases_clean.csv", low_memory=False)
 df = df[(df["stage"] == "decided") & (df["term"] <= 2025)].reset_index(drop=True)
 
 def clean(text):
+    """Remove the HTML from a text and tidy its spaces."""
     text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
     return re.sub(r"\s+", " ", text).strip()
 
@@ -50,9 +51,11 @@ for i, url in enumerate(todo, 1):
 # 2. Add the facts, but only where the page is really about this case
 COMMON = {"united", "states", "the", "and", "inc", "corp", "company", "city", "state", "board", "county"}
 def words(name):
+    """The words of a case name that can identify it."""
     return set(re.findall(r"[a-z]{3,}", name.lower())) - COMMON
 
 def check(row):
+    """Is the downloaded page about this case? The citation or a party name must agree."""
     p = pages.get(row["oyez_url"])
     if p is None:
         return "not fetched"
