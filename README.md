@@ -234,11 +234,3 @@ Briefs come from the Internet Archive for terms up to 2018 and from supremecourt
 ## Predictions
 
 `predictions.nosync/<model>_<effort><input>.jsonl` has one line per case. The end of the name is `_facts`, `_text`, or nothing for `names`. Each line holds the case `id`, the prediction (`winner` is the case outcome, `decision_direction` the decision direction, and `majority_votes` and `minority_votes` give the vote margin), the justification, the exact model version, tokens, cost and time. `runs.jsonl` holds the settings of every run, including the full system prompt. `scores.csv` and `comparisons.csv` are the tables from `score_llm.py`. `from_hpc/` holds the raw parts from the HPC, which `merge_qwen.py` has already added to these files. `earlier_runs/` holds answers to earlier prompts and old logs; they are not used in the results.
-
-## Limitations
-
-- There are only 47 recent and 48 older cases, and each condition was run once.
-- We found no official training cutoff for Gemini and Qwen, so they may have seen some of the recent cases.
-- Some cited texts could not be found, or were cut to fit. They stay in the prompt by name. `data/llm_texts_found.csv` lists them. The first ten amendments to the Constitution are among them.
-- Statutes have their wording of today, which can differ from the wording at the time of an older case.
-- "Low" and "high" effort do not mean the same amount of reasoning in each model. For Qwen, "high" is its level `xhigh`.
